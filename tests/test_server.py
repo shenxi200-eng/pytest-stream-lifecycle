@@ -249,16 +249,16 @@ def test_active_stream_is_cleaned_and_signals_are_unchanged():
     run(scenario())
 
 
-@pytest.mark.parametrize("failure_kind", ["message", "exception"])
+@pytest.mark.parametrize("failure_kind", ["message", "exception", "both"])
 @pytest.mark.parametrize("body_fails", [False, True])
 def test_lifespan_shutdown_failures_are_reported(failure_kind, body_fails):
     async def app(scope, receive, send):
         await receive()
         await send({"type": "lifespan.startup.complete"})
         await receive()
-        if failure_kind == "message":
+        if failure_kind in ("message", "both"):
             await send({"type": "lifespan.shutdown.failed", "message": "shutdown detail"})
-        else:
+        if failure_kind in ("exception", "both"):
             raise RuntimeError("shutdown exception detail")
 
     async def scenario():
@@ -272,11 +272,13 @@ def test_lifespan_shutdown_failures_are_reported(failure_kind, body_fails):
             with pytest.raises(ServerError, match="lifespan") as caught:
                 async with live_server(app):
                     pass
-            if failure_kind == "exception":
+            if failure_kind in ("exception", "both"):
                 assert isinstance(caught.value.__cause__, RuntimeError)
                 assert str(caught.value.__cause__) == "shutdown exception detail"
             else:
                 assert "shutdown detail" in str(caught.value)
+        if failure_kind == "both":
+            assert any("shutdown detail" in note for note in getattr(caught.value, "__notes__", ()))
 
     run(scenario())
 

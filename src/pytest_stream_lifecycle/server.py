@@ -188,7 +188,8 @@ async def live_server(
     startup_failure: BaseException | str | None = None
     startup_evidence: list[BaseException | str] = []
     reported_startup_failure: BaseException | str | None = None
-    lifespan_failure: BaseException | str | None = None
+    lifespan_failure: BaseException | None = None
+    shutdown_messages: list[str] = []
 
     async def tracked_app(scope, receive, send):
         nonlocal lifespan_started, lifespan_failure, startup_failure
@@ -224,14 +225,16 @@ async def live_server(
             return
 
         async def tracked_send(message):
-            nonlocal lifespan_started, lifespan_failure, startup_failure
+            nonlocal lifespan_started, startup_failure
             if message["type"] == "lifespan.startup.complete":
                 lifespan_started = True
             elif message["type"] == "lifespan.startup.failed":
                 startup_failure = message.get("message") or "application reported startup failure"
                 startup_evidence.append(startup_failure)
             elif message["type"] == "lifespan.shutdown.failed":
-                lifespan_failure = message.get("message") or "application reported shutdown failure"
+                shutdown_messages.append(
+                    message.get("message") or "application reported shutdown failure"
+                )
             await send(message)
 
         try:
@@ -324,6 +327,10 @@ async def live_server(
                     )
                 if lifespan_failure is not None:
                     failures.append(("application lifespan failed after startup", lifespan_failure))
+                failures.extend(
+                    ("application lifespan failed after startup", message)
+                    for message in shutdown_messages
+                )
                 for label, evidence in failures:
                     detail = f"{label}: {evidence}"
                     if cleanup_error is not None:
